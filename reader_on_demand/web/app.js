@@ -31,7 +31,6 @@
   const superscoreHome = 'https://superscore.live/pl-PL';
   const moneyPuckHome = 'https://moneypuck.com/';
   const keelStatsHome = 'https://keelstats.com/';
-  const superbetOfferBase = 'https://production-superbet-offer-pl.freetls.fastly.net/v2/pl-PL';
 
   const safeSuperbet = value => {
     try {
@@ -185,9 +184,9 @@
     try {
       const state = JSON.parse(localStorage.getItem(cacheKey) || 'null');
       if (Array.isArray(state?.matches) && state.matches.length) {
-        app.matches = state.matches;
+        app.matches = state.matches.map(m => ({...m, markets: [], cached: true}));
         renderAll();
-        showNotice('Przywrócono ' + app.matches.length + ' meczów z poprzedniej sesji. Kliknij „Analizuj teraz”, aby odświeżyć.', 'success');
+        showNotice('Przywrócono wyłącznie TERMINARZ ' + app.matches.length + ' spotkań z cache. Poprzednie kursy usunięto; kliknij Pobierz kursy.', 'info');
       }
     } catch {}
   };
@@ -487,7 +486,7 @@
 
   /* Match model candidate with verified Superbet market offer */
   function offeredForPick(m, pick) {
-    const offers = Array.isArray(m.markets) ? m.markets.filter(x => Number.isFinite(x.price) && x.price > 1.01) : [];
+    const offers = Array.isArray(m.markets) ? m.markets.filter(x => x.quoteVerified === true && Number.isFinite(x.price) && x.price > 1.01) : [];
     if (!offers.length) return null;
     const norm = s => String(s || '').toLocaleLowerCase('pl').replace(/\s+/g, ' ').trim();
 
@@ -761,44 +760,8 @@
     } catch { return null; }
   }
 
-  async function fetchSuperbetDayEvents(dateStr) {
-    // Public Superbet Fastly offer endpoint by date
-    const url = `${superbetOfferBase}/events/by-date?offerState=prematch&startDate=${encodeURIComponent(dateStr + ' 00:00:00')}&endDate=${encodeURIComponent(dateStr + ' 23:59:59')}`;
-    const payload = await fetchJsonSafe(url);
-    const list = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : [];
-    const parsed = [];
-    for (const ev of list) {
-      const name = String(ev?.matchName || ev?.name || '');
-      const parts = name.split(/\s+[-–]\s+|\s+vs\.?\s+/i);
-      if (parts.length < 2) continue;
-      const homeTeam = parts[0].trim();
-      const awayTeam = parts[1].trim();
-      const markets = [];
-      const oddsArr = Array.isArray(ev?.odds) ? ev.odds : [];
-      for (const o of oddsArr) {
-        const price = asNum(o?.price ?? o?.odd);
-        if (!price || price <= 1.01) continue;
-        markets.push({
-          market: String(o?.marketName || o?.market || '1X2'),
-          selection: String(o?.name || o?.outcomeName || o?.code || ''),
-          price,
-          quotedAt: new Date().toISOString()
-        });
-      }
-      const eventId = ev?.eventId || ev?.id;
-      const superbetUrl = eventId ? `https://superbet.pl/zaklady-bukmacherskie/mecz/${eventId}` : null;
-      parsed.push({ homeTeam, awayTeam, markets, superbetUrl });
-    }
-    if (parsed.length) {
-      app.superbetEvents = parsed;
-      const st = $('chromeBridgeStatus');
-      if (st) {
-        st.classList.add('connected');
-        st.textContent = `✓ Pobrano ${parsed.length} wydarzeń z oferty Superbet (${dateStr}).`;
-      }
-    }
-    return parsed;
-  }
+  // Legacy direct /v2 scraping removed. Manual requests use /api/manual-odds.
+  // Never synthesize a quote timestamp from Date() or silently treat cache as live.
 
   function mergeSuperbetMarkets(matches) {
     if (!app.superbetEvents.length) return matches;
