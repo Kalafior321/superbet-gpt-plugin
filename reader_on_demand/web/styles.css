@@ -168,3 +168,17 @@ button,input,select,textarea{font:inherit;color:inherit}
 #jsonInput{width:100%;padding:10px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--border);font-family:var(--mono);font-size:11.5px;resize:vertical}
 
 .left-footer,.bottom-note{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:10.5px;letter-spacing:.9px;color:var(--muted);padding:4px 2px}
+
+.tip-group{margin:12px 14px;padding:12px 14px;border:1px solid #3b594d;border-radius:12px;background:#101d20}
+.tip-group h4{margin:0 0 8px;color:#c5ff87;font-size:.95rem}
+.tip-group ol{margin:0;padding-left:1.35rem}
+.tip-row{padding:9px 0}.tip-row+.tip-row{border-top:1px solid #33433f}
+.tip-row strong,.tip-row small{display:block;line-height:1.4}.tip-row strong{font-size:1.05rem;color:#f0fff2;margin:3px 0}
+.tip-row small{color:#bacac6;font-size:.875rem;overflow-wrap:anywhere}.tip-row .tip-market{color:#c5ff87}.tip-row .tip-odds{margin-top:4px}
+.analysis-content details{margin:12px 0}.analysis-content summary{padding:8px;cursor:pointer}.tip-empty{color:#d4dfd9}
+
+.market-overview ul{list-style:none;padding:0;margin:0}
+.market-overview-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:baseline;gap:.65rem;padding:.5rem 0;font-size:.875rem;line-height:1.35;overflow-wrap:anywhere}
+.market-overview-row+.market-overview-row{border-top:1px solid #33433f}
+.market-overview-row strong{color:#f0fff2;font-weight:600}
+.market-overview-row span{color:#bacac6}

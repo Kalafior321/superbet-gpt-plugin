@@ -18,8 +18,9 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pydantic import BaseModel, Field
 
 from superbet_value_lab import fetch_feed, sport_ids_config
+from superscore import TEAMS, get_superscore_form, team_key
 
-app = FastAPI(title="Underdogs FUZJA - kursy na żądanie", version="1.2.0")
+app = FastAPI(title="Superbet FUZJA", version="1.3.0")
 COOKIE = "fuzja_reader_session"
 COOKIE_SECONDS = 12 * 3600
 LOCK = threading.Lock()
@@ -77,9 +78,21 @@ class ManualReadPayload(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"service": "running", "version": "1.2.0", "manual_button": True,
+    return {"service": "running", "version": "1.3.0", "manual_button": True,
             "source_verified": False, "last_attempt_status": STATS["last_status"],
             "data_collected_at_startup": False, "configured": configured()}
+
+
+@app.get("/api/superscore")
+def superscore_form(team: str = ""):
+    key = team_key(team) if 0 < len(team) <= 100 else ""
+    if key not in TEAMS:
+        return JSONResponse({"source":"Superscore","status":"unsupported"},status_code=404)
+    try:
+        data = get_superscore_form(key)
+    except (RuntimeError, ValueError, OSError):
+        return JSONResponse({"source":"Superscore","status":"unavailable"},status_code=502)
+    return JSONResponse(data,headers={"Cache-Control":"public, max-age=120" if data["form"] else "no-store"})
 
 
 @app.get("/api/session")

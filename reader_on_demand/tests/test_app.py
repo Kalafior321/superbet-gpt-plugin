@@ -115,3 +115,35 @@ class ManualReadTests(unittest.TestCase):
         self.assertFalse(r.json()['ready_for_predictions'])
 
 if __name__=='__main__':unittest.main()
+class SuperscoreTests(unittest.TestCase):
+    def setUp(self):
+        self.client=TestClient(main.app, base_url='https://testserver')
+        self.addCleanup(self.client.close)
+
+    def test_public_page_has_one_scan_and_no_password_prompt(self):
+        page=self.client.get('/').text
+        self.assertIn('Pobierz i analizuj', page)
+        self.assertEqual(page.count('id="scanBtn"'),1)
+        self.assertNotIn('id="refreshOddsBtn"',page)
+        self.assertNotIn('type="password"',page)
+
+    def test_unknown_team_url_does_not_make_an_upstream_request(self):
+        with patch.object(main,'get_superscore_form') as fetch:
+            r=self.client.get('/api/superscore',params={'team':'https://example.com'})
+        self.assertEqual(r.status_code,404)
+        fetch.assert_not_called()
+
+    def test_stats_unavailable_does_not_report_success(self):
+        with patch.object(main,'get_superscore_form',side_effect=RuntimeError('offline')):
+            r=self.client.get('/api/superscore',params={'team':'Liverpool'})
+        self.assertEqual(r.status_code,502)
+        self.assertEqual(r.json()['status'],'unavailable')
+
+    def test_completed_results_for_requested_team_only(self):
+        from superscore import extract_form
+        rows=['ndz 08 lis / Crystal Palace 1:3 Liverpool',
+              'ndz 22 lis / Liverpool 4:0 Manchester United',
+              'sob 05 gru / Chelsea - Liverpool',
+              'sob 05 gru / Chelsea 5:0 Everton']
+        html=''.join('<div class="tooltip__content">'+r+'<div>' for r in rows)
+        self.assertEqual([(r['gf'],r['ga'],r['home']) for r in extract_form(html,'Liverpool')],[(4,0,True),(3,1,False)])
