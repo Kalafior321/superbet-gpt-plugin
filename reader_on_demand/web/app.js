@@ -9,7 +9,7 @@
     search: '',
     view: 'matches',
     market: 'auto',
-    threshold: 0.70,
+
     underdogs: [],
     recommendations: [],
     installPrompt: null,
@@ -28,7 +28,7 @@
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const asNum = v => v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null;
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-  const pct = n => `${(n * 100).toFixed(0)}%`;
+  const PRIMARY_MIN = 0.70; // Internal quality gate, not a calibrated win probability shown to users.
   const formatRate = value => Number.isFinite(value) ? value.toFixed(2) : '—';
 
   const superbetHome = 'https://superbet.pl/';
@@ -431,6 +431,7 @@
       const dampH = Math.min(1, h.n / 8), dampA = Math.min(1, a.n / 8);
       const lh = clamp((3.10 + ((h.gf + a.ga) / 2 - 3.10) * (dampH + dampA) / 2) * 1.04, 1.4, 5.5);
       const la = clamp((2.85 + ((a.gf + h.ga) / 2 - 2.85) * (dampH + dampA) / 2) * 0.97, 1.4, 5.5);
+      let pHomeHcp15 = 0, pAwayHcp15 = 0;
       let p1 = 0, px = 0, p2 = 0, pOver45 = 0, pOver55 = 0, pOver65 = 0, pOver75 = 0, pHome25 = 0, pAway25 = 0, pHome35 = 0, pAway35 = 0;
       for (let home = 0; home <= 12; home++) {
         for (let away = 0; away <= 12; away++) {
@@ -440,6 +441,8 @@
           if (home + away >= 6) pOver55 += p;
           if (home + away >= 7) pOver65 += p;
           if (home + away >= 8) pOver75 += p;
+          if (home + 1.5 > away) pHomeHcp15 += p;
+          if (away + 1.5 > home) pAwayHcp15 += p;
           if (home >= 3) pHome25 += p;
           if (home >= 4) pHome35 += p;
           if (away >= 3) pAway25 += p;
@@ -451,7 +454,7 @@
       const ud = evaluateUnderdog(m, h, a, pML1, pML2);
       const res = {
         h, a, limited: minimal,
-        prob: { p1, px, p2, pML1, pML2, pOver45, pOver55, pOver65, pOver75, pHome25, pAway25, pHome35, pAway35, lh, la },
+        prob: { p1, px, p2, pML1, pML2, pOver45, pOver55, pOver65, pOver75, pHome25, pAway25, pHome35, pAway35, pHomeHcp15, pAwayHcp15, lh, la },
         ...ud,
         signal: ud.signal || (minimal ? 'Mała próbka NHL — ostrożnie' : 'Model bramkowy NHL (60 min + OT)')
       };
@@ -518,10 +521,10 @@
         if ((mkt.includes('1x2') || mkt.includes('zwyciezca') || mkt.includes('zwycięzca') || mkt === 'mecz') && !mkt.includes('dogryw') && (sel === '2' || teamsMatch(sel, m.awayTeam))) return o;
       }
       if (pick.code === 'ML1') {
-        if ((mkt.includes('dogryw') || mkt.includes('moneyline')) && (sel === '1' || teamsMatch(sel, m.homeTeam))) return o;
+        if ((/^(?:zwyci[ęe]zca|wygrana)\s*\(z dogrywką(?: i karnymi)?\)$|^moneyline$/.test(mkt)) && (sel === '1' || teamsMatch(sel, m.homeTeam))) return o;
       }
       if (pick.code === 'ML2') {
-        if ((mkt.includes('dogryw') || mkt.includes('moneyline')) && (sel === '2' || teamsMatch(sel, m.awayTeam))) return o;
+        if ((/^(?:zwyci[ęe]zca|wygrana)\s*\(z dogrywką(?: i karnymi)?\)$|^moneyline$/.test(mkt)) && (sel === '2' || teamsMatch(sel, m.awayTeam))) return o;
       }
       if (pick.code === '1X' && (mkt.includes('szansa') || mkt.includes('podwój')) && (sel === '1x' || sel.includes('1 lub remis'))) return o;
       if (pick.code === 'X2' && (mkt.includes('szansa') || mkt.includes('podwój')) && (sel === 'x2' || sel.includes('2 lub remis'))) return o;
@@ -590,6 +593,8 @@
       add('totals', 'UNDER', 'Under 7.5 gola', 1 - p.pOver75, 7.5);
       add('teams', 'HOME_OVER', m.homeTeam + ' over 2.5 gola', p.pHome25, 2.5);
       add('teams', 'AWAY_OVER', m.awayTeam + ' over 2.5 gola', p.pAway25, 2.5);
+      add('handicap', 'HCP_H', m.homeTeam + ' +1.5', p.pHomeHcp15, 1.5);
+      add('handicap', 'HCP_A', m.awayTeam + ' +1.5', p.pAwayHcp15, 1.5);
     } else {
       add('winner', '1', '1 · ' + m.homeTeam, p.p1);
       add('winner', 'X', 'X · remis', p.px);
@@ -617,12 +622,12 @@
   function marketCandidates(m, a = model(m)) {
     const all = allCandidates(m, a);
     if (app.market === 'verified') return all;
-    return all.filter(x => x.p >= app.threshold && (app.market === 'auto' || app.market === x.key));
+    return all.filter(x => x.p >= PRIMARY_MIN && (app.market === 'auto' || app.market === x.key));
   }
 
   function pickGroups(m) {
     const all = allCandidates(m).map(pick => ({ ...pick, offer: offeredForPick(m, pick) })).filter(x => x.offer);
-    const thresholdFiltered = all.filter(x => x.p >= app.threshold && (app.market === 'auto' || app.market === 'verified' || app.market === x.key));
+    const thresholdFiltered = all.filter(x => x.p >= PRIMARY_MIN && (app.market === 'auto' || app.market === 'verified' || app.market === x.key));
 
     const main = [];
     for (const k of ['winner', 'double', 'totals', 'handicap', 'teams', 'btts']) {
@@ -674,9 +679,9 @@
         status = 'W typach głównych';
       } else {
         const offered = groups.verifiedAll.filter(matches);
-        const qualified = offered.find(x => x.p >= app.threshold && x.offer.price >= 1.70);
+        const qualified = offered.find(x => x.p >= PRIMARY_MIN && x.offer.price >= 1.70);
         const marketSelected = app.market === 'auto' || app.market === 'verified';
-        status = qualified && !marketSelected && app.market !== qualified.key ? 'Poza wybranym filtrem rynku' : qualified ? displaySelection(qualified.name) + ' · ' + pct(qualified.p) + ' wg modelu'
+        status = qualified && !marketSelected && app.market !== qualified.key ? 'Poza wybranym filtrem rynku' : qualified ? displaySelection(qualified.name)
           : offered.length ? 'Bez typu spełniającego progi' : 'Brak dopasowanej linii Superbet';
       }
       return '<li class="market-overview-row"><strong>' + escape(label) + '</strong><span>' + escape(status) + '</span></li>';
@@ -688,10 +693,20 @@
 
   function whiteCrowPick(m) {
     const a = model(m);
-    if (!a.underdog || !a.underdogSide) return null;
-    const codes = a.underdogSide === 'home' ? ['1X', 'ML1', '1'] : ['X2', 'ML2', '2'];
-    const all = allCandidates(m, a).map(pick => ({ ...pick, offer: offeredForPick(m, pick) })).filter(x => x.offer);
-    return all.find(x => codes.includes(x.code) && x.offer.price >= 1.75 && x.p >= app.threshold) || null;
+    if (a.limited || !a.prob || a.h.n < 5 || a.a.n < 5) return null;
+    const football = m.sport === 'soccer';
+    const home = offeredForPick(m, {code: football ? '1' : 'ML1'});
+    const away = offeredForPick(m, {code: football ? '2' : 'ML2'});
+    if (!home || !away || Math.max(home.price,away.price) < Math.min(home.price,away.price) * 1.12) return null;
+    const isHome = home.price > away.price;
+    const team = isHome ? m.homeTeam : m.awayTeam;
+    const safer = new Set(isHome ? ['1X','HCP_H','HOME_OVER'] : ['X2','HCP_A','AWAY_OVER']);
+    const winCode = football ? (isHome ? '1' : '2') : (isHome ? 'ML1' : 'ML2');
+    const choices = allCandidates(m, a).filter(x => safer.has(x.code) || x.code === winCode)
+      .map(x=>({...x, offer:offeredForPick(m,x)}))
+      .filter(x=>x.offer && x.offer.price >= 1.60 && (safer.has(x.code) ? x.p >= 0.58 : x.p >= 0.49));
+    const pick = choices.find(x=>safer.has(x.code)) || choices[0];
+    return pick ? {...pick, outsider:team} : null;
   }
 
   const marketLabels = {winner:'Zwycięzca / wynik', double:'Podwójna szansa', totals:'Suma meczu', teams:'Suma drużyny', handicap:'Handicap', btts:'Obie drużyny strzelą'};
@@ -706,20 +721,20 @@
     return '<section class="tip-group"><h4>' + escape(title) + '</h4><ol>' + picks.map(x => {
       const selection = displaySelection(x.name);
       return '<li class="tip-row"><small class="tip-market">' + escape(marketLabels[x.key] || x.offer.market) +
-        '</small><strong>' + escape(selection) + '</strong><small>' + escape(sample) + '</small><small class="tip-odds">' +
-        'Szansa wg modelu: ' + pct(x.p) + ' · Kurs Superbet: ' + x.offer.price.toFixed(2) + '</small></li>';
+        '</small><strong>' + escape(selection) + '</strong><small>' + escape(x.outsider ? x.outsider + ' jest outsiderem wg kursów na zwycięstwo. ' + sample : sample) + '</small><small class="tip-odds">' +
+        'Kurs Superbet: ' + x.offer.price.toFixed(2) + '</small></li>';
     }).join('') + '</ol></section>';
   }
 
   /* UI Rendering */
-  function matchCard(m, index) {
+  function matchCard(m, index, outsiderOnly = false) {
     const a = model(m);
 
     const groups = pickGroups(m);
     const crow = whiteCrowPick(m);
     const tip = groups.all[0];
 
-    const hot = tip ? `Typy główne: ${groups.main.length}/4` : noTip(a, m);
+    const hot = outsiderOnly && crow ? 'Outsider: ' + crow.outsider : tip ? `Typy główne: ${groups.main.length}/4` : noTip(a, m);
 
     const statsLink = m.sport === 'soccer'
       ? '<a class="small-link" href="' + escape(superscoreUrl(m)) + '" target="_blank" rel="noopener noreferrer">Superscore</a>'
@@ -727,13 +742,12 @@
         ? '<a class="small-link" href="' + moneyPuckHome + '" target="_blank" rel="noopener noreferrer">MoneyPuck</a>'
         : '<a class="small-link" href="' + keelStatsHome + '" target="_blank" rel="noopener noreferrer">Keel Stats</a>';
 
-    const crowRow = crow ? pickRows('Biały Kruk', [crow], a, m) : '';
+    const crowRow = outsiderOnly && crow ? pickRows('Typ outsidera', [crow], a, m) : '';
     return '<article class="match-card ' + (app.selected?.id === m.id ? 'selected' : '') + '">' +
       '<div class="match-meta"><span class="league-label">' + escape(m.league) + '</span><span class="time-label">' + escape(m.date) + ' · ' + escape(m.time || '—') + '</span></div>' +
       '<div class="match-body"><div class="teams"><div class="team">' + escape(m.homeTeam) + '</div><div class="team">' + escape(m.awayTeam) + '</div></div><div class="signal">' + escape(hot) + '</div></div>' +
       crowRow +
-      pickRows('Typy główne', groups.main, a, m) +
-      marketRows(m, a, groups) +
+      (outsiderOnly ? '' : pickRows('Typy główne', groups.main, a, m) + marketRows(m, a, groups)) +
       '<div class="match-actions"><a class="small-link" href="' + escape(matchUrl(m)) + '" target="_blank" rel="noopener noreferrer">Superbet ' + (hasDirect(m) ? '· mecz' : '· oferta') + '</a>' + statsLink + '<button class="analyze-btn" data-match="' + index + '">Szczegóły</button></div>' +
       '</article>';
   }
@@ -746,11 +760,11 @@
       ? view.map(m => matchCard(m, app.matches.indexOf(m))).join('')
       : '<div class="empty-state"><strong>Brak meczów w wybranym zakresie</strong>Zmień datę, ligę lub zaimportuj dane.</div>';
 
-    app.underdogs = app.matches.filter(m => model(m).underdog);
+    app.underdogs = view.filter(m => whiteCrowPick(m));
     app.recommendations = app.matches.map(m => ({ match: m, picks: bestPicks(m), tip: recommendation(m) })).filter(x => x.tip);
     $('underdogList').innerHTML = app.underdogs.length
-      ? app.underdogs.map(m => matchCard(m, app.matches.indexOf(m))).join('')
-      : '<div class="empty-state"><strong>Brak potwierdzonego sygnału outsidera</strong>Potrzebne są ostatnie wyniki i tabela. Nie dopisujemy typów bez danych.</div>';
+      ? app.underdogs.map(m => matchCard(m, app.matches.indexOf(m), true)).join('')
+      : '<div class="empty-state"><strong>Brak typów outsiderów w tym skanie</strong>Potrzebujemy kursów na zwycięstwo obu stron i historii wyników. Nie uzupełniamy listy na siłę.</div>';
 
     document.querySelectorAll('[data-match]').forEach(btn => btn.addEventListener('click', () => {
       const match = app.matches[Number(btn.dataset.match)];
@@ -775,7 +789,8 @@
       '<div class="metric"><label>SYGNAŁ MODELU</label><b>' + (a.underdog ? '♞ BIAŁY KRUK' : a.limited ? 'MAŁA PRÓBKA' : 'AKTYWNY') + '</b><small>' + escape(a.signal) + '</small></div>' +
       '</div>';
 
-    const tips = pickRows('Typy główne', groups.main, a, m);
+    const crow = app.view === 'underdogs' ? whiteCrowPick(m) : null;
+    const tips = crow ? pickRows('Typ outsidera', [crow], a, m) : pickRows('Typy główne', groups.main, a, m);
     $('analysisContent').innerHTML = (tips || '<p class="tip-empty">' + escape(noTip(a,m)) + '</p>') + marketRows(m, a, groups) +
       '<details><summary>Statystyki meczu</summary>' + sample + '</details>' + (m.markets?.length ?
       '<details><summary>Kursy Superbet (' + m.markets.length + ')</summary>' + m.markets.map(x =>
@@ -960,8 +975,15 @@
 
       const now = new Date();
       const sameDay = targetDate === warsawDate(now);
-      const lastDay = sameDay ? warsawDate(new Date(now.getTime() + 12 * 3600000)) : targetDate;
-      const scanDays = targetDate === lastDay ? [targetDate] : [targetDate,lastDay];
+      const hour = 3600000;
+      const nearEnd = now.getTime() + 12 * hour;
+      const allowNight = sameDay && (sport === 'basketball' || sport === 'hockey');
+      const maxEnd = allowNight ? now.getTime() + 36 * hour : nearEnd;
+      const lastDay = sameDay ? warsawDate(new Date(maxEnd)) : targetDate;
+      const scanDays = [targetDate];
+      for (let t = Date.parse(targetDate + 'T12:00:00Z') + 24 * hour; isoDate(new Date(t)) <= lastDay; t += 24 * hour) {
+        scanDays.push(isoDate(new Date(t)));
+      }
       const oddsTask = fetchSuperbetDayEvents(targetDate, sport, lastDay);
       app.superbetEvents = [];
 
@@ -989,7 +1011,7 @@
       const seenMatches = new Set();
       results = results.filter(m => {
         const starts = Date.parse(m.startAt);
-        if (m.finished || !Number.isFinite(starts) || starts < now.getTime() || (sameDay && starts > now.getTime() + 12*3600000)) return false;
+        if (m.finished || !Number.isFinite(starts) || starts < now.getTime() || (sameDay && starts > maxEnd)) return false;
         const key = normalizedTeam(m.homeTeam) + '|' + normalizedTeam(m.awayTeam) + '|' + m.date;
         if (seenMatches.has(key)) return false;
         seenMatches.add(key);
@@ -1003,13 +1025,20 @@
         const league = sport === 'basketball' ? 'NBA · USA' : 'NHL · Hokej na lodzie';
         for(const m of app.superbetEvents) {
           const start = new Date(m.startAt), date = warsawDate(start);
-          if (!scanDays.includes(date) || start < now || (sameDay && start.getTime() > now.getTime()+12*3600000)) continue;
+          if (!scanDays.includes(date) || start < now || (sameDay && start.getTime() > maxEnd)) continue;
           if (results.some(x=>normalizedTeam(x.homeTeam) === normalizedTeam(m.homeTeam) && normalizedTeam(x.awayTeam) === normalizedTeam(m.awayTeam) && Math.abs(Date.parse(x.startAt)-start.getTime())<=20*60000)) continue;
           results.push({...m,id:'sb:'+m.startAt+'|'+m.homeTeam+'|'+m.awayTeam,sport,league,date,time:new Intl.DateTimeFormat('pl-PL',{timeZone:'Europe/Warsaw',hour:'2-digit',minute:'2-digit'}).format(start),source:'Superbet · terminarz'});
         }
       }
       results = mergeSuperbetMarkets(results).sort((a, b) => matchTimestamp(a) - matchTimestamp(b));
+      const near = allowNight ? results.filter(m => matchTimestamp(m) <= nearEnd) : results;
+      const useNight = allowNight && !near.length && results.length > 0;
+      if (allowNight) {
+        const firstNight = useNight ? warsawDate(new Date(matchTimestamp(results[0]))) : '';
+        results = useNight ? results.filter(m=>warsawDate(new Date(matchTimestamp(m))) === firstNight) : near;
+      }
       results = await loadDetailedMarkets(results);
+      if (($('leagueSelect')?.value || val) !== val) return;
       app.matches = results;
       save();
       renderAll();
@@ -1018,12 +1047,13 @@
       if (results.length) {
         const search = app.search.trim().toLocaleLowerCase('pl');
         const visible = results.filter(m => !search || (m.homeTeam + ' ' + m.awayTeam + ' ' + m.league).toLocaleLowerCase('pl').includes(search));
-        const first = visible.find(m => m.id === app.selected?.id) || visible.find(m => bestPicks(m).length) || visible[0];
+        const eligible = app.view === 'underdogs' && app.underdogs.length ? app.underdogs : visible;
+        const first = eligible.find(m => m.id === app.selected?.id) || eligible.find(m => bestPicks(m).length) || eligible[0];
         const qualified = visible.filter(m=>bestPicks(m).length).length;
         const full = visible.filter(m=>m.detailedOffer).length;
         const oddsText = odds === null ? 'Superbet nie odpowiedział.' : `Kursy dopasowano do ${matchedOdds} z ${results.length} meczów. Szerszą ofertę pobrano dla ${full}.`;
         const stats = [...new Set(visible.filter(m=>m.homeRecent?.length && m.awayRecent?.length).map(m => m.statsSource || m.source))].filter(Boolean).join(', ');
-        showNotice(`${oddsText} ${qualified ? 'Typy dla ' + qualified + ' meczów.' : 'Brak typów dla wybranych meczów.'} ${stats ? 'Statystyki: ' + stats + '.' : 'Nie ma historii dla obu drużyn.'}`, qualified ? 'success' : 'info');
+        showNotice(`${useNight ? 'Najbliższa noc NBA/NHL: brak meczów w 12 godzinach, pokazuję następne. ' : ''}${oddsText} ${qualified ? 'Typy dla ' + qualified + ' meczów.' : 'Brak typów dla wybranych meczów.'} ${stats ? 'Statystyki: ' + stats + '.' : 'Nie ma historii dla obu drużyn.'} Typy outsiderów: ${app.underdogs.length}.`, qualified ? 'success' : 'info');
         if (first) selectMatch(first, false);
         else { app.selected = null; $('analysisTitle').textContent = 'Brak pasujących drużyn'; $('analysisContent').textContent = 'Zmień filtr drużyny.'; }
       } else {
@@ -1114,7 +1144,6 @@
     const report = {
       schema: 'fuzja-crawler-v1',
       exportedAt: new Date().toISOString(),
-      threshold: app.threshold,
       matchesCount: app.matches.length,
       underdogsCount: app.underdogs.length,
       matches: app.matches
@@ -1211,10 +1240,18 @@
       if (app.selected) selectMatch(app.selected, false);
     });
 
-    $('thresholdSelect')?.addEventListener('change', e => {
-      app.threshold = Number(e.target.value) || 0.70;
+    $('leagueSelect')?.addEventListener('change', () => {
+      // A football team or market filter should not silently hide NBA/NHL results.
+      app.search = '';
+      app.market = 'auto';
+      if ($('searchInput')) $('searchInput').value = '';
+      if ($('marketSelect')) $('marketSelect').value = 'auto';
+      app.matches = [];
+      app.selected = null;
       renderAll();
-      if (app.selected) selectMatch(app.selected, false);
+      $('analysisTitle').textContent = 'Wybierz spotkanie';
+      $('analysisContent').textContent = 'Kliknij „Pobierz i analizuj” dla wybranej ligi.';
+      showNotice('Zmieniono ligę. Uruchom skan.', 'info');
     });
 
     $('searchInput')?.addEventListener('input', e => {

@@ -3,19 +3,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('reader_on_demand/web/app.js','utf8');
-function boot() {
+function boot(time = '2026-12-02T22:00:00Z') {
  const nodes=new Map(), listeners={};
  const elem=id=>{if(!nodes.has(id)) nodes.set(id,{textContent:'',value:'',classList:{add(){},remove(){},toggle(){}},addEventListener(k,v){this[k]=v}});return nodes.get(id)};
  let offerResolve;
  const calls=[];
- const now='2026-12-02T22:00:00Z';
+ const now=time;
  class TestDate extends Date { constructor(...args){ super(...(args.length?args:[now])); } static now(){return Date.parse(now)} }
  const ctx={Date:TestDate,document:{getElementById:elem,querySelectorAll:()=>[],querySelector:()=>null,addEventListener:(k,v)=>listeners[k]=v},
  window:{addEventListener(){},innerWidth:390}, localStorage:{getItem(){return null},setItem(){}},
  navigator:{},location:{protocol:'http:'},AbortSignal,URL,Intl,setTimeout,clearTimeout,
  fetch: async url=>{calls.push(url); if(url.includes('fastly'))return new Promise(resolve=>{offerResolve=resolve}); return {ok:true,json:async()=>({events:[{id:'one',date:'2026-12-03T02:00:00Z',competitions:[{competitors:[{homeAway:'home',team:{id:'h',displayName:'Dom Jeden'}},{homeAway:'away',team:{id:'a',displayName:'Gość Dwa'}}]}]}]})};}};
  vm.createContext(ctx);
- vm.runInContext(source.replace(/\}\)\(\);\s*$/,'globalThis.unit={app,pickGroups,matchCard,selectMatch,mergeSuperbetMarkets,parseOfferMarkets,offeredForPick};})();'),ctx);
+ vm.runInContext(source.replace(/\}\)\(\);\s*$/,'globalThis.unit={app,pickGroups,matchCard,selectMatch,whiteCrowPick,renderAll,mergeSuperbetMarkets,parseOfferMarkets,offeredForPick};})();'),ctx);
  elem('leagueSelect').value='espn|basketball|nba';elem('dateInput').value='2026-12-03';listeners.DOMContentLoaded();
  return {elem,unit:ctx.unit,calls,finishOffer:(value)=>offerResolve(value)};
 }
@@ -101,4 +101,32 @@ test('shows an honest distinct market status, without duplicate recommendations 
  assert.match(html,/Brak dopasowanej linii Superbet/);
  assert.doesNotMatch(html,/Powyżej 20\.5/);
  assert.equal(b.unit.pickGroups(m).all.length,b.unit.pickGroups(m).main.length);
+});
+test('morning NBA scan automatically includes the upcoming night without changing the date input',async()=>{
+ const b=boot('2026-12-02T07:00:00Z');
+ b.elem('dateInput').value='2026-12-02';
+ const run=b.elem('scanBtn').click();
+ b.finishOffer({ok:false,status:503});
+ await run;
+ assert.equal(b.unit.app.matches.length,1);
+ assert.match(b.elem('notice').innerHTML,/najbliższa noc/i);
+ assert.equal(b.elem('dateInput').value,'2026-12-02');
+});
+test('Underdogs displays a backed handicap for the actual outsider, not a percent or unrelated tip',()=>{
+ const b=boot();
+ const m={id:'a',sport:'basketball',league:'NBA',date:'2026-12-03',homeTeam:'Klub Alfa',awayTeam:'Klub Beta',
+  homeRecent:Array(8).fill({gf:112,ga:111,home:true}),awayRecent:Array(8).fill({gf:110,ga:110,home:false}),statsSource:'ESPN',
+  markets:[{market:'Zwycięzca (z dogrywką)',selection:'1',price:1.55},{market:'Zwycięzca (z dogrywką)',selection:'2',price:2.55},
+           {market:'Handicap (z dogrywką)',selection:'Klub Beta (+5.5)',line:5.5,price:1.8}]};
+ const tip=b.unit.whiteCrowPick(m);
+ assert.equal(tip.code,'HCP_A');
+ b.unit.app.matches=[m];
+ b.unit.renderAll();
+ const html=b.elem('underdogList').innerHTML;
+ assert.match(html,/Typ outsidera/);
+ assert.match(html,/Klub Beta \+5\.5/);
+ assert.doesNotMatch(html,/%|Typy główne/);
+ assert.doesNotMatch(b.unit.matchCard(m,0),/\d+%/);
+ assert.equal(b.unit.whiteCrowPick({...m,awayRecent:[]}),null);
+ assert.equal(b.unit.whiteCrowPick({...m,markets:[m.markets[2]]}),null);
 });
