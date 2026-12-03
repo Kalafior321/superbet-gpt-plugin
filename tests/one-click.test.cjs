@@ -7,21 +7,21 @@ const fixture = (id, date) => ({id, date, competitions:[{competitors:[
  {homeAway:'home',team:{id:'home'+id,displayName:'Gospodarze '+id}},
  {homeAway:'away',team:{id:'away'+id,displayName:'Goście '+id}}
 ]}]});
-function boot(time = '2026-12-02T22:00:00Z', events = [fixture('one','2026-12-03T02:00:00Z')]) {
- const nodes=new Map(), listeners={};
+function boot(time = '2026-12-02T22:00:00Z', events = [fixture('one','2026-12-03T02:00:00Z')], storage = {}) {
+ const nodes=new Map(), listeners={}, windowEvents={};
  const elem=id=>{if(!nodes.has(id)) nodes.set(id,{textContent:'',value:'',classList:{add(){},remove(){},toggle(){}},addEventListener(k,v){this[k]=v}});return nodes.get(id)};
  let offerResolve;
  const calls=[];
  const now=time;
  class TestDate extends Date { constructor(...args){ super(...(args.length?args:[now])); } static now(){return Date.parse(now)} }
  const ctx={Date:TestDate,document:{getElementById:elem,querySelectorAll:()=>[],querySelector:()=>null,addEventListener:(k,v)=>listeners[k]=v},
- window:{addEventListener(){},innerWidth:390}, localStorage:{getItem(){return null},setItem(){}},
+ window:{addEventListener(k,v){windowEvents[k]=v},innerWidth:390}, localStorage:{getItem(k){return storage[k]??null},setItem(){}},
  navigator:{},location:{protocol:'http:'},AbortSignal,URL,Intl,setTimeout,clearTimeout,
  fetch: async url=>{calls.push(url); if(url.includes('fastly'))return new Promise(resolve=>{offerResolve=resolve}); return {ok:true,json:async()=>({events})};}};
  vm.createContext(ctx);
  vm.runInContext(source.replace(/\}\)\(\);\s*$/,'globalThis.unit={app,pickGroups,matchCard,selectMatch,whiteCrowPick,renderAll,mergeSuperbetMarkets,parseOfferMarkets,offeredForPick};})();'),ctx);
  elem('leagueSelect').value='espn|basketball|nba';elem('dateInput').value='2026-12-03';listeners.DOMContentLoaded();
- return {elem,unit:ctx.unit,calls,finishOffer:(value)=>offerResolve(value)};
+ return {elem,unit:ctx.unit,calls,windowEvents,finishOffer:(value)=>offerResolve(value)};
 }
 test('one click starts both sources without waiting and shows a clear no-data state', async()=>{
  const b=boot();
@@ -173,4 +173,14 @@ test('Warsaw fall-back clock change keeps both occurrences of 02:30 in one slate
   ['before','2026-10-24T21:30:00Z'],['summer','2026-10-25T00:30:00Z'],['winter','2026-10-25T01:30:00Z'],['next','2026-10-25T11:00:00Z']
  ]);
  assert.deepEqual(actual.ids,['espn:before','espn:summer','espn:winter']);
+});
+test('the published scan does not accept a preloaded collector or any bridge events',()=>{
+ const legacy=JSON.stringify({payloadId:'old',matches:[{homeTeam:'Klub Alfa',awayTeam:'Klub Beta',odds1X2:{'1':2.1,X:3.1,'2':3.5}}]});
+ const b=boot(undefined,undefined,{fuzja_cdp_import_v1:legacy});
+ assert.equal(b.unit.app.matches.length,0);
+ assert.equal(b.windowEvents['fuzja:cdp-data-ready'],undefined);
+ assert.equal(b.windowEvents.message,undefined);
+ const html=fs.readFileSync('reader_on_demand/web/index.html','utf8');
+ assert.doesNotMatch(html,/Crawler \/ Import|receiveCollectorBtn|jsonFile|downloadExtBtn/);
+ assert.equal((html.match(/id="scanBtn"/g)||[]).length,1);
 });

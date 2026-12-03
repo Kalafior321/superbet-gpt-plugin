@@ -1,4 +1,4 @@
-const CACHE = 'superbet-fuzja-underdogs-v3';
+const CACHE = 'superbet-fuzja-direct-v1';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

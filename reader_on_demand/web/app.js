@@ -15,14 +15,9 @@
     installPrompt: null,
     scanning: false,
     superbetEvents: [],
-    bridgeConnected: false
+    oddsReadAt: null
   };
-  const cacheKey = 'superbet_fuzja_live_v1';
-  const bridgeStorageKey = 'fuzja_chrome_bridge_payload';
-  // Tampermonkey collector/receiver protocol (FUZJA Collector + ACK Bridge v1).
-  // The userscript writes here first, then emits fuzja:cdp-data-ready after verification.
-  const collectorStorageKey = 'fuzja_cdp_import_v1';
-  const collectorAckKey = 'fuzja_cdp_last_ack_v1';
+  const cacheKey = 'superbet_fuzja_direct_only_v1';
   const modelCache = new WeakMap();
 
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -290,76 +285,6 @@
       homePosition: rank(match.homeId),
       awayPosition: rank(match.awayId),
       teamCount: table.length
-    };
-  }
-
-  function parseHistory(text) {
-    if (Array.isArray(text)) {
-      return text
-        .map(r => ({ gf: asNum(r.gf ?? r.goalsScored), ga: asNum(r.ga ?? r.goalsConceded), home: !!(r.home ?? r.isHome) }))
-        .filter(r => r.gf !== null && r.ga !== null)
-        .map(r => ({ ...r, pts: r.gf > r.ga ? 3 : r.gf === r.ga ? 1 : 0, win: r.gf > r.ga, draw: r.gf === r.ga }))
-        .slice(0, 10);
-    }
-    if (!text) return [];
-    return String(text).split(/[;,|]/).map(chunk => {
-      const m = chunk.match(/(\d+)\s*[:\-]\s*(\d+)\s*(H|A|D)?/i);
-      if (!m) return null;
-      const gf = Number(m[1]), ga = Number(m[2]);
-      return { gf, ga, home: (m[3] || '').toUpperCase() === 'H', pts: gf > ga ? 3 : gf === ga ? 1 : 0, win: gf > ga, draw: gf === ga };
-    }).filter(Boolean).slice(0, 10);
-  }
-
-  function parseImportedMatch(item, i) {
-    if (!item || typeof item !== 'object' || !(item.homeTeam || item.home) || !(item.awayTeam || item.away)) return null;
-    const rawD = String(item.kickoff || item.date || '');
-    const when = rawD.includes('T') ? localStart(rawD) : { date: rawD.slice(0, 10), time: item.time || '', ts: 0 };
-    let markets = Array.isArray(item.markets)
-      ? item.markets.filter(x => x && typeof x === 'object').slice(0, 200).map(x => ({
-          market: String(x.market || ''),
-          selection: String(x.selection || ''),
-          price: asNum(x.price),
-          quotedAt: String(x.quotedAt || ''),
-          sourceUrl: String(x.sourceUrl || '')
-        }))
-      : [];
-    // Collector v1 may expose a raw market object but always provides odds1X2.
-    // Keep the import deliberately narrow: only validated 1/X/2 is promoted to markets.
-    // Support legacy odds1X2 object format from older FUZJA crawlers
-    if (!markets.length && item.odds1X2 && typeof item.odds1X2 === 'object') {
-      const o1 = asNum(item.odds1X2['1'] ?? item.odds1X2.home);
-      const ox = asNum(item.odds1X2['X'] ?? item.odds1X2.draw);
-      const o2 = asNum(item.odds1X2['2'] ?? item.odds1X2.away);
-      if (o1) markets.push({ market: '1X2', selection: '1', price: o1 });
-      if (ox) markets.push({ market: '1X2', selection: 'X', price: ox });
-      if (o2) markets.push({ market: '1X2', selection: '2', price: o2 });
-    }
-    const rawSport = String(item.sport || item.discipline || '').toLocaleLowerCase('pl');
-    const sport = rawSport.includes('basket') || rawSport.includes('kosz')
-      ? 'basketball'
-      : rawSport.includes('hockey') || rawSport.includes('hokej')
-        ? 'hockey'
-        : 'soccer';
-    return {
-      id: String(item.id || 'import-' + i),
-      sport,
-      homeTeam: String(item.homeTeam || item.home),
-      awayTeam: String(item.awayTeam || item.away),
-      league: String(item.league || 'Import FUZJA'),
-      date: when.date || '',
-      time: when.time || '',
-      startAt: when.ts ? new Date(when.ts).toISOString() : String(item.startAt || ''),
-      homeRecent: parseHistory(item.homeRecent || item.homeResults),
-      awayRecent: parseHistory(item.awayRecent || item.awayResults),
-      homePosition: asNum(item.homePosition),
-      awayPosition: asNum(item.awayPosition),
-      teamCount: asNum(item.teamCount),
-      superbetUrl: safeSuperbet(item.superbetUrl) || safeSuperbet(item.sourceUrl),
-      superscoreUrl: safeSuperscore(item.superscoreUrl),
-      source: 'Crawler FUZJA · import',
-      sourceUrl: String(item.sourceUrl || ''),
-      scrapedAt: String(item.scrapedAt || ''),
-      markets
     };
   }
 
@@ -717,7 +642,7 @@
   }
   function pickRows(title, picks, a, m) {
     if (!picks.length) return '';
-    const sample = 'Śr. zdobyte / stracone: ' + m.homeTeam + ' ' + formatRate(a.h.gf) + ' / ' + formatRate(a.h.ga) + '; ' + m.awayTeam + ' ' + formatRate(a.a.gf) + ' / ' + formatRate(a.a.ga) + '. Statystyki: ' + (m.statsSource || m.source || 'import użytkownika') + '.';
+    const sample = 'Śr. zdobyte / stracone: ' + m.homeTeam + ' ' + formatRate(a.h.gf) + ' / ' + formatRate(a.h.ga) + '; ' + m.awayTeam + ' ' + formatRate(a.a.gf) + ' / ' + formatRate(a.a.ga) + '. Statystyki: ' + (m.statsSource || m.source || 'brak oznaczenia źródła') + '.';
     return '<section class="tip-group"><h4>' + escape(title) + '</h4><ol>' + picks.map(x => {
       const selection = displaySelection(x.name);
       return '<li class="tip-row"><small class="tip-market">' + escape(marketLabels[x.key] || x.offer.market) +
@@ -758,7 +683,7 @@
     $('matchCount').textContent = String(view.length);
     $('matchList').innerHTML = view.length
       ? view.map(m => matchCard(m, app.matches.indexOf(m))).join('')
-      : '<div class="empty-state"><strong>Brak meczów w wybranym zakresie</strong>Zmień datę, ligę lub zaimportuj dane.</div>';
+      : '<div class="empty-state"><strong>Brak meczów w wybranym zakresie</strong>Zmień datę, ligę albo wyszukiwaną drużynę.</div>';
 
     app.underdogs = view.filter(m => whiteCrowPick(m));
     app.recommendations = app.matches.map(m => ({ match: m, picks: bestPicks(m), tip: recommendation(m) })).filter(x => x.tip);
@@ -996,6 +921,7 @@
       }
       const oddsTask = fetchSuperbetDayEvents(targetDate, sport, lastDay);
       app.superbetEvents = [];
+      app.oddsReadAt = null;
 
       let results = [];
       if (sport === 'basketball') {
@@ -1050,6 +976,7 @@
       results = await loadDetailedMarkets(results);
       if (($('leagueSelect')?.value || val) !== val) return;
       app.matches = results;
+      app.oddsReadAt = odds !== null ? new Date().toISOString() : null;
       save();
       renderAll();
 
@@ -1061,7 +988,8 @@
         const first = eligible.find(m => m.id === app.selected?.id) || eligible.find(m => bestPicks(m).length) || eligible[0];
         const qualified = visible.filter(m=>bestPicks(m).length).length;
         const full = visible.filter(m=>m.detailedOffer).length;
-        const oddsText = odds === null ? 'Superbet nie odpowiedział.' : `Kursy dopasowano do ${matchedOdds} z ${results.length} meczów. Szerszą ofertę pobrano dla ${full}.`;
+        const readTime = app.oddsReadAt ? new Intl.DateTimeFormat('pl-PL', {timeZone:'Europe/Warsaw',hour:'2-digit',minute:'2-digit'}).format(new Date(app.oddsReadAt)) : '';
+        const oddsText = odds === null ? 'Superbet nie odpowiedział.' : `Odczyt Superbet: ${readTime} (czas polski). Kursy dopasowano do ${matchedOdds} z ${results.length} meczów. Szerszą ofertę pobrano dla ${full}.`;
         const stats = [...new Set(visible.filter(m=>m.homeRecent?.length && m.awayRecent?.length).map(m => m.statsSource || m.source))].filter(Boolean).join(', ');
         showNotice(`${useNight ? 'Najbliższa noc NBA/NHL: brak meczów w 12 godzinach, pokazuję następne. ' : ''}${oddsText} ${qualified ? 'Typy dla ' + qualified + ' meczów.' : 'Brak typów dla wybranych meczów.'} ${stats ? 'Statystyki: ' + stats + '.' : 'Nie ma historii dla obu drużyn.'} Typy outsiderów: ${app.underdogs.length}.`, qualified ? 'success' : 'info');
         if (first) selectMatch(first, false);
@@ -1081,78 +1009,12 @@
     }
   }
 
-  /* JSON Import / Export & Chrome Bridge */
-  function loadJsonPayload(rawText) {
-    try {
-      const data = JSON.parse(rawText);
-      const list = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.matches)
-          ? data.matches
-          : Array.isArray(data?.wydarzenia)
-            ? data.wydarzenia
-            : [];
-      const parsed = list.map((item, i) => parseImportedMatch(item, i)).filter(Boolean);
-      if (!parsed.length) {
-        showNotice('Nie rozpoznano poprawnych spotkań w podanym pliku JSON.', 'error');
-        return;
-      }
-      app.matches = mergeSuperbetMarkets(parsed);
-      save();
-      renderAll();
-      switchView('matches');
-      showNotice(`Zaimportowano ${parsed.length} meczów z pliku/crawlera FUZJA.`, 'success');
-      selectMatch(app.matches[0], false);
-    } catch (e) {
-      showNotice('Nieprawidłowy format JSON: ' + e.message, 'error');
-    }
-  }
-
-  function importCollectorPayload(rawText, automatic = false) {
-    try {
-      const payload = JSON.parse(rawText || '');
-      if (!payload?.payloadId || !Array.isArray(payload.matches)) return false;
-      const accepted = payload.matches.filter(m =>
-        m && m.homeTeam && m.awayTeam && m.odds1X2 && m.odds1X2['1'] && m.odds1X2['2']
-      );
-      if (!accepted.length) {
-        showNotice('Bridge odebrał paczkę, ale bez zweryfikowanych kursów 1X2.', 'error');
-        return false;
-      }
-      const parsed = accepted.map((m, i) => parseImportedMatch({
-        ...m,
-        id: m.id || `${payload.payloadId}-${i}`,
-        sourceUrl: m.sourceUrl || payload.sourceUrl,
-        scrapedAt: payload.capturedAt
-      }, i)).filter(Boolean);
-      app.matches = mergeSuperbetMarkets(parsed);
-      save();
-      renderAll();
-      switchView('matches');
-      selectMatch(app.matches[0], false);
-      const ack = JSON.parse(localStorage.getItem(collectorAckKey) || 'null');
-      const suffix = ack?.ok ? ' ACK potwierdzony.' : ' Odbiornik gotowy.';
-      showNotice(`${automatic ? 'Automatycznie ' : ''}wczytano ${parsed.length} meczów z FUZJA Collector.${suffix}`, 'success');
-      setStatus(`BRIDGE ACK · ${parsed.length} MECZÓW`, true);
-      return true;
-    } catch (e) {
-      if (!automatic) showNotice('Nie można odczytać paczki FUZJA Collector: ' + e.message, 'error');
-      return false;
-    }
-  }
-
-  function receiveCollectorPayload() {
-    const raw = localStorage.getItem(collectorStorageKey);
-    if (!raw) {
-      showNotice('Brak paczki FUZJA Collector. Na karcie źródła wybierz „Zapisz (ACK)”.', 'info');
-      return;
-    }
-    importCollectorPayload(raw);
-  }
-
   function exportReport() {
     const report = {
       schema: 'fuzja-crawler-v1',
+      sourceMode: 'direct',
+      superbetReadAt: app.oddsReadAt,
+      quoteTimeVerified: false,
       exportedAt: new Date().toISOString(),
       matchesCount: app.matches.length,
       underdogsCount: app.underdogs.length,
@@ -1166,62 +1028,6 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  function downloadExtensionBundle() {
-    const manifest = JSON.stringify({
-      manifest_version: 3,
-      name: 'UNDERDOGS FUZJA Chrome Bridge',
-      version: '1.1.0',
-      description: 'Odczytuje widoczne kursy z otwartej karty Superbet.pl i przesyła lokalnie do UNDERDOGS FUZJA.',
-      permissions: ['activeTab', 'scripting', 'storage'],
-      host_permissions: ['https://superbet.pl/*', 'https://www.superbet.pl/*'],
-      action: { default_popup: 'popup.html' }
-    }, null, 2);
-
-    const popupHtml = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><style>body{width:280px;padding:12px;background:#080d15;color:#e8effa;font-family:sans-serif;font-size:12px}button{width:100%;padding:9px;background:#b9ff58;color:#080d15;border:none;border-radius:7px;font-weight:700;cursor:pointer;margin-top:8px}#st{margin-top:8px;color:#8a9cb8}</style></head><body><b>FUZJA Chrome Bridge 1.1</b><p>Otwórz Superbet.pl z listą meczów, a następnie kliknij poniżej:</p><button id="read">Odczytaj kursy z Superbet</button><div id="st">Gotowy.</div><script src="popup.js"></script></body></html>`;
-
-    const popupJs = `document.getElementById('read').addEventListener('click', async () => {
-  const st = document.getElementById('st');
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.url || !tab.url.includes('superbet.pl')) {
-    st.textContent = 'Otwórz najpierw kartę superbet.pl!';
-    return;
-  }
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: () => {
-      const cards = Array.from(document.querySelectorAll('[class*="event"], [data-testid*="event"]'));
-      const matches = [];
-      for (const el of cards) {
-        const lines = el.innerText.split('\\n').map(s => s.trim()).filter(Boolean);
-        const odds = lines.filter(s => /^\\d+\\.\\d{2}$/.test(s)).map(Number);
-        const names = lines.filter(s => s.length > 2 && !/^\\d/.test(s) && !['1','X','2','+'].includes(s));
-        if (names.length >= 2 && odds.length >= 2) {
-          const mk = odds.length >= 3
-            ? [{ market: '1X2', selection: '1', price: odds[0] }, { market: '1X2', selection: 'X', price: odds[1] }, { market: '1X2', selection: '2', price: odds[2] }]
-            : [{ market: 'Zwycięzca (z dogrywką)', selection: '1', price: odds[0] }, { market: 'Zwycięzca (z dogrywką)', selection: '2', price: odds[1] }];
-          matches.push({ homeTeam: names[0], awayTeam: names[1], superbetUrl: location.href, markets: mk });
-        }
-      }
-      return { schema: 'fuzja-crawler-v1', scrapedAt: new Date().toISOString(), matches };
-    }
-  });
-  await navigator.clipboard.writeText(JSON.stringify(result, null, 2));
-  st.textContent = 'Skopiowano ' + (result?.matches?.length || 0) + ' meczów do schowka! Wklej JSON w FUZJI.';
-});`;
-
-    const bundle = {
-      'manifest.json': manifest,
-      'popup.html': popupHtml,
-      'popup.js': popupJs
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'fuzja-chrome-bridge-v1.1.json';
-    a.click();
-    showNotice('Pobrano pakiet rozszerzenia Chrome Bridge (JSON z plikami manifest.json, popup.html, popup.js).', 'success');
-  }
-
   function switchView(viewName) {
     app.view = viewName;
     document.querySelectorAll('.tab[data-view]').forEach(t => {
@@ -1229,7 +1035,7 @@
       t.classList.toggle('active', active);
       t.setAttribute('aria-selected', String(active));
     });
-    ['matches', 'underdogs', 'import'].forEach(v => {
+    ['matches', 'underdogs'].forEach(v => {
       const el = $(v + 'View');
       if (el) el.hidden = v !== viewName;
     });
@@ -1257,6 +1063,7 @@
       if ($('searchInput')) $('searchInput').value = '';
       if ($('marketSelect')) $('marketSelect').value = 'auto';
       app.matches = [];
+      app.oddsReadAt = null;
       app.selected = null;
       renderAll();
       $('analysisTitle').textContent = 'Wybierz spotkanie';
@@ -1270,29 +1077,7 @@
     });
 
     $('scanBtn')?.addEventListener('click', runScan);
-    $('importBtn')?.addEventListener('click', () => loadJsonPayload($('jsonInput')?.value || ''));
-    $('receiveCollectorBtn')?.addEventListener('click', receiveCollectorPayload);
     $('exportBtn')?.addEventListener('click', exportReport);
-    $('downloadExtBtn')?.addEventListener('click', downloadExtensionBundle);
-
-    // The receiver script dispatches this event after its localStorage read-back ACK.
-    window.addEventListener('fuzja:cdp-data-ready', () => {
-      importCollectorPayload(localStorage.getItem(collectorStorageKey), true);
-    });
-    // Covers a receiver that saves the packet before this application finishes loading.
-    const pendingCollector = localStorage.getItem(collectorStorageKey);
-    if (pendingCollector) importCollectorPayload(pendingCollector, true);
-
-    $('jsonFile')?.addEventListener('change', e => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if ($('jsonInput')) $('jsonInput').value = String(reader.result || '');
-        loadJsonPayload(String(reader.result || ''));
-      };
-      reader.readAsText(file);
-    });
 
     $('layoutBtn')?.addEventListener('click', () => {
       const ws = $('workspace');
@@ -1327,12 +1112,6 @@
       await app.installPrompt.userChoice;
       app.installPrompt = null;
       $('installBtn').hidden = true;
-    });
-
-    window.addEventListener('message', event => {
-      if (event.origin === location.origin && event.source === window && event.data?.schema === 'fuzja-crawler-v1') {
-        loadJsonPayload(JSON.stringify(event.data));
-      }
     });
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

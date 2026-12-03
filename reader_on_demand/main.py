@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from superbet_value_lab import fetch_feed, sport_ids_config
 from superscore import TEAMS, get_superscore_form, team_key
 
-app = FastAPI(title="Superbet FUZJA", version="1.4.0")
+app = FastAPI(title="Superbet FUZJA", version="1.5.0")
 COOKIE = "fuzja_reader_session"
 COOKIE_SECONDS = 12 * 3600
 LOCK = threading.Lock()
@@ -78,7 +78,7 @@ class ManualReadPayload(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"service": "running", "version": "1.4.0", "manual_button": True,
+    return {"service": "running", "version": "1.5.0", "manual_button": True,
             "source_verified": False, "last_attempt_status": STATS["last_status"],
             "data_collected_at_startup": False, "configured": configured()}
 
