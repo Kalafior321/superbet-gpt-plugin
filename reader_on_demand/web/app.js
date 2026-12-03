@@ -918,6 +918,16 @@
   }
 
   const isoDate = d => [d.getUTCFullYear(), String(d.getUTCMonth() + 1).padStart(2, '0'), String(d.getUTCDate()).padStart(2, '0')].join('-');
+  const warsawHour = new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Europe/Warsaw', hour:'numeric', hourCycle:'h23'
+  });
+  // Group a local evening with the next morning, even when Warsaw changes clocks.
+  const warsawSlate = timestamp => {
+    const instant = new Date(timestamp);
+    const date = warsawDate(instant);
+    if (Number(warsawHour.format(instant)) >= 12) return date;
+    return isoDate(new Date(Date.parse(date + 'T12:00:00Z') - 86400000));
+  };
 
   const ESPN_SOCCER_MAP = {
     'europe-england': [['soccer/eng.1', 'Premier League'], ['soccer/eng.2', 'Championship']],
@@ -1034,8 +1044,8 @@
       const near = allowNight ? results.filter(m => matchTimestamp(m) <= nearEnd) : results;
       const useNight = allowNight && !near.length && results.length > 0;
       if (allowNight) {
-        const firstNight = useNight ? warsawDate(new Date(matchTimestamp(results[0]))) : '';
-        results = useNight ? results.filter(m=>warsawDate(new Date(matchTimestamp(m))) === firstNight) : near;
+        const firstNight = useNight ? warsawSlate(matchTimestamp(results[0])) : '';
+        results = useNight ? results.filter(m=>warsawSlate(matchTimestamp(m)) === firstNight) : near;
       }
       results = await loadDetailedMarkets(results);
       if (($('leagueSelect')?.value || val) !== val) return;

@@ -3,7 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('reader_on_demand/web/app.js','utf8');
-function boot(time = '2026-12-02T22:00:00Z') {
+const fixture = (id, date) => ({id, date, competitions:[{competitors:[
+ {homeAway:'home',team:{id:'home'+id,displayName:'Gospodarze '+id}},
+ {homeAway:'away',team:{id:'away'+id,displayName:'Goście '+id}}
+]}]});
+function boot(time = '2026-12-02T22:00:00Z', events = [fixture('one','2026-12-03T02:00:00Z')]) {
  const nodes=new Map(), listeners={};
  const elem=id=>{if(!nodes.has(id)) nodes.set(id,{textContent:'',value:'',classList:{add(){},remove(){},toggle(){}},addEventListener(k,v){this[k]=v}});return nodes.get(id)};
  let offerResolve;
@@ -13,7 +17,7 @@ function boot(time = '2026-12-02T22:00:00Z') {
  const ctx={Date:TestDate,document:{getElementById:elem,querySelectorAll:()=>[],querySelector:()=>null,addEventListener:(k,v)=>listeners[k]=v},
  window:{addEventListener(){},innerWidth:390}, localStorage:{getItem(){return null},setItem(){}},
  navigator:{},location:{protocol:'http:'},AbortSignal,URL,Intl,setTimeout,clearTimeout,
- fetch: async url=>{calls.push(url); if(url.includes('fastly'))return new Promise(resolve=>{offerResolve=resolve}); return {ok:true,json:async()=>({events:[{id:'one',date:'2026-12-03T02:00:00Z',competitions:[{competitors:[{homeAway:'home',team:{id:'h',displayName:'Dom Jeden'}},{homeAway:'away',team:{id:'a',displayName:'Gość Dwa'}}]}]}]})};}};
+ fetch: async url=>{calls.push(url); if(url.includes('fastly'))return new Promise(resolve=>{offerResolve=resolve}); return {ok:true,json:async()=>({events})};}};
  vm.createContext(ctx);
  vm.runInContext(source.replace(/\}\)\(\);\s*$/,'globalThis.unit={app,pickGroups,matchCard,selectMatch,whiteCrowPick,renderAll,mergeSuperbetMarkets,parseOfferMarkets,offeredForPick};})();'),ctx);
  elem('leagueSelect').value='espn|basketball|nba';elem('dateInput').value='2026-12-03';listeners.DOMContentLoaded();
@@ -140,4 +144,33 @@ test('NHL winner with overtime and shootout is distinct from 60-minute result an
  assert.equal(b.unit.offeredForPick(m,{code:'ML1'})?.price,2.3);
  assert.equal(b.unit.offeredForPick(m,{code:'1'})?.price,3.1);
  assert.equal(b.unit.offeredForPick(m,{code:'1X'})?.price,1.69);
+});
+async function overnightScan(now, date, sport, times){
+ const b=boot(now,times.map(([id,ts])=>fixture(id,ts)));
+ b.elem('dateInput').value=date;
+ b.elem('leagueSelect').value=sport === 'nba' ? 'espn|basketball|nba' : 'multi|hockey|all';
+ const run=b.elem('scanBtn').click();
+ b.finishOffer({ok:false,status:503});
+ await run;
+ return {ids:Array.from(b.unit.app.matches,m=>m.id), notice:b.elem('notice').innerHTML};
+}
+for(const sport of ['nba','nhl']) test(sport+' fallback keeps matches on both sides of Warsaw midnight',async()=>{
+ const actual=await overnightScan('2026-12-03T08:00:00Z','2026-12-03',sport,[
+  ['a','2026-12-03T22:30:00Z'],['b','2026-12-04T00:00:00Z'],['c','2026-12-04T02:00:00Z'],['later','2026-12-04T15:00:00Z']
+ ]);
+ assert.deepEqual(actual.ids,['espn:a','espn:b','espn:c']);
+ assert.match(actual.notice,/najbliższa noc/i);
+});
+test('standard twelve hours retain priority over the overnight fallback',async()=>{
+ const actual=await overnightScan('2026-12-03T08:00:00Z','2026-12-03','nba',[
+  ['a','2026-12-03T19:00:00Z'],['late','2026-12-03T22:30:00Z'],['after','2026-12-04T00:00:00Z']
+ ]);
+ assert.deepEqual(actual.ids,['espn:a']);
+ assert.doesNotMatch(actual.notice,/najbliższa noc/i);
+});
+test('Warsaw fall-back clock change keeps both occurrences of 02:30 in one slate',async()=>{
+ const actual=await overnightScan('2026-10-24T06:00:00Z','2026-10-24','nhl',[
+  ['before','2026-10-24T21:30:00Z'],['summer','2026-10-25T00:30:00Z'],['winter','2026-10-25T01:30:00Z'],['next','2026-10-25T11:00:00Z']
+ ]);
+ assert.deepEqual(actual.ids,['espn:before','espn:summer','espn:winter']);
 });
