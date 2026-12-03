@@ -521,10 +521,10 @@
         if ((mkt.includes('1x2') || mkt.includes('zwyciezca') || mkt.includes('zwycięzca') || mkt === 'mecz') && !mkt.includes('dogryw') && (sel === '2' || teamsMatch(sel, m.awayTeam))) return o;
       }
       if (pick.code === 'ML1') {
-        if ((/^(?:zwyci[ęe]zca|wygrana)\s*\(z dogrywką(?: i karnymi)?\)$|^moneyline$/.test(mkt)) && (sel === '1' || teamsMatch(sel, m.homeTeam))) return o;
+        if ((/^(?:zwyci[ęe]zca|wygrana)\s*\(z dogrywką(?: i (?:rzutami )?karnymi)?\)$|^moneyline$/.test(mkt)) && (sel === '1' || teamsMatch(sel, m.homeTeam))) return o;
       }
       if (pick.code === 'ML2') {
-        if ((/^(?:zwyci[ęe]zca|wygrana)\s*\(z dogrywką(?: i karnymi)?\)$|^moneyline$/.test(mkt)) && (sel === '2' || teamsMatch(sel, m.awayTeam))) return o;
+        if ((/^(?:zwyci[ęe]zca|wygrana)\s*\(z dogrywką(?: i (?:rzutami )?karnymi)?\)$|^moneyline$/.test(mkt)) && (sel === '2' || teamsMatch(sel, m.awayTeam))) return o;
       }
       if (pick.code === '1X' && (mkt.includes('szansa') || mkt.includes('podwój')) && (sel === '1x' || sel.includes('1 lub remis'))) return o;
       if (pick.code === 'X2' && (mkt.includes('szansa') || mkt.includes('podwój')) && (sel === 'x2' || sel.includes('2 lub remis'))) return o;

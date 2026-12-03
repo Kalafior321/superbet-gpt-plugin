@@ -130,3 +130,14 @@ test('Underdogs displays a backed handicap for the actual outsider, not a percen
  assert.equal(b.unit.whiteCrowPick({...m,awayRecent:[]}),null);
  assert.equal(b.unit.whiteCrowPick({...m,markets:[m.markets[2]]}),null);
 });
+test('NHL winner with overtime and shootout is distinct from 60-minute result and double chance',()=>{
+ const b=boot();
+ const m={sport:'hockey',homeTeam:'Klub Alfa',awayTeam:'Klub Beta',markets:[
+  {market:'Mecz',selection:'1',price:3.1},
+  {market:'Zwycięzca (z dogrywką i rzutami karnymi)',selection:'1',price:2.3},
+  {market:'Podwójna szansa',selection:'1X',price:1.69}
+ ]};
+ assert.equal(b.unit.offeredForPick(m,{code:'ML1'})?.price,2.3);
+ assert.equal(b.unit.offeredForPick(m,{code:'1'})?.price,3.1);
+ assert.equal(b.unit.offeredForPick(m,{code:'1X'})?.price,1.69);
+});
