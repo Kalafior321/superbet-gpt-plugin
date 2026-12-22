@@ -755,7 +755,7 @@
       // Superbet variants may put the line in a different explicit field.
       const rawLine = o?.specialBetValue ?? o?.line ?? o?.total ?? o?.handicap ?? o?.specifier;
       const lineText = String(rawLine ?? '').trim().replace(',', '.');
-      const lineMatch = lineText.match(/[+-]?\\d+(?:\\.\\d+)?/);
+      const lineMatch = lineText.match(/[+-]?\d+(?:\.\d+)?/);
       const line = lineMatch ? asNum(lineMatch[0]) : asNum(rawLine);
       return [{market,selection,price,line}];
     });
