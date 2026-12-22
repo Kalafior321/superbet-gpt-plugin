@@ -742,8 +742,21 @@
       const market = String(o?.marketName || '').trim();
       const code = String(o?.code ?? '').trim();
       const selection = code === '0' && market === 'Mecz' ? 'X' : String(o?.name || code).trim();
-      if (o?.status !== 'active' || !price || price <= 1 || price >= 1000 || !market || !selection) return [];
-      const line = asNum(String(o?.specialBetValue ?? '').replace(',','.'));
+
+      // Accept only explicit provider states that mean open. Keep unknown states out.
+      const status = o?.status;
+      const activeStatus = status === true || status === 1 ||
+        ['active', 'open', '1'].includes(String(status ?? '').trim().toLowerCase());
+      const explicitlyInactive = o?.active === false || o?.isActive === false ||
+        o?.suspended === true || o?.isSuspended === true ||
+        o?.blocked === true || o?.closed === true;
+      if (!activeStatus || explicitlyInactive || !price || price <= 1 || price >= 1000 || !market || !selection) return [];
+
+      // Superbet variants may put the line in a different explicit field.
+      const rawLine = o?.specialBetValue ?? o?.line ?? o?.total ?? o?.handicap ?? o?.specifier;
+      const lineText = String(rawLine ?? '').trim().replace(',', '.');
+      const lineMatch = lineText.match(/[+-]?\\d+(?:\\.\\d+)?/);
+      const line = lineMatch ? asNum(lineMatch[0]) : asNum(rawLine);
       return [{market,selection,price,line}];
     });
   }
